@@ -1,0 +1,5 @@
+export * from './clinicas'
+export * from './slots'
+export * from './mascotas'
+export * from './citas'
+export * from './servicios'

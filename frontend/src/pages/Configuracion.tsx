@@ -1,0 +1,412 @@
+import { useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { mockClinics } from '../data/mock'
+import { Button, Card, Input, Modal, BottomNav } from '../components/ui'
+import type { Servicio, Slot } from '../types'
+
+type Tab = 'perfil' | 'servicios' | 'disponibilidad'
+
+function generateTimes(start: string, end: string, interval: number): string[] {
+  const [sh, sm] = start.split(':').map(Number)
+  const [eh, em] = end.split(':').map(Number)
+  const times: string[] = []
+  let cur = sh * 60 + sm
+  const endMin = eh * 60 + em
+  while (cur < endMin) {
+    times.push(`${String(Math.floor(cur / 60)).padStart(2, '0')}:${String(cur % 60).padStart(2, '0')}`)
+    cur += interval
+  }
+  return times
+}
+
+function fmtFechaLarga(dateStr: string) {
+  return new Date(dateStr + 'T12:00:00').toLocaleDateString('es-ES', {
+    weekday: 'long', day: 'numeric', month: 'long',
+  })
+}
+
+export function Configuracion() {
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const clinica = mockClinics[0]
+
+  // Perfil
+  const [nombre, setNombre] = useState(clinica.nombre)
+  const [telefono, setTelefono] = useState(clinica.telefono ?? '')
+  const [direccion, setDireccion] = useState(clinica.direccion ?? '')
+  const [ciudad, setCiudad] = useState(clinica.ciudad)
+  const [descripcion, setDescripcion] = useState(clinica.descripcion ?? '')
+  const [savedPerfil, setSavedPerfil] = useState(false)
+
+  // Servicios
+  const [servicios, setServicios] = useState<Servicio[]>(clinica.servicios)
+  const [modalSvc, setModalSvc] = useState<Servicio | 'new' | null>(null)
+  const [svcNombre, setSvcNombre] = useState('')
+  const [svcPrecio, setSvcPrecio] = useState('')
+  const [svcDuracion, setSvcDuracion] = useState('30')
+
+  // Disponibilidad
+  const [slots, setSlots] = useState<Slot[]>([])
+  const [modalSlots, setModalSlots] = useState(false)
+  const [slotFecha, setSlotFecha] = useState('')
+  const [slotInicio, setSlotInicio] = useState('09:00')
+  const [slotFin, setSlotFin] = useState('14:00')
+  const [slotIntervalo, setSlotIntervalo] = useState(30)
+
+  const initialTab = (searchParams.get('tab') as Tab) ?? 'perfil'
+  const [tab, setTab] = useState<Tab>(initialTab)
+
+  // ---- Perfil ----
+  function guardarPerfil() {
+    setSavedPerfil(true)
+    setTimeout(() => setSavedPerfil(false), 2000)
+  }
+
+  // ---- Servicios ----
+  function abrirNuevo() {
+    setSvcNombre(''); setSvcPrecio(''); setSvcDuracion('30')
+    setModalSvc('new')
+  }
+  function abrirEditar(s: Servicio) {
+    setSvcNombre(s.nombre); setSvcPrecio(String(s.precio)); setSvcDuracion(String(s.duracion_min))
+    setModalSvc(s)
+  }
+  function guardarServicio() {
+    if (!svcNombre.trim() || !svcPrecio || !svcDuracion) return
+    if (modalSvc === 'new') {
+      setServicios(p => [...p, {
+        id: `s-${Date.now()}`, clinica_id: clinica.id,
+        nombre: svcNombre.trim(), precio: Number(svcPrecio),
+        duracion_min: Number(svcDuracion), activo: true,
+      }])
+    } else if (modalSvc) {
+      setServicios(p => p.map(s => s.id === (modalSvc as Servicio).id
+        ? { ...s, nombre: svcNombre.trim(), precio: Number(svcPrecio), duracion_min: Number(svcDuracion) }
+        : s
+      ))
+    }
+    setModalSvc(null)
+  }
+  function toggleSvc(id: string) {
+    setServicios(p => p.map(s => s.id === id ? { ...s, activo: !s.activo } : s))
+  }
+  function eliminarSvc(id: string) {
+    setServicios(p => p.filter(s => s.id !== id))
+  }
+
+  // ---- Slots ----
+  function generarSlots() {
+    if (!slotFecha) return
+    const times = generateTimes(slotInicio, slotFin, slotIntervalo)
+    const nuevo: Slot[] = times.map(hora => ({
+      id: `slot-${slotFecha}-${hora}`, clinica_id: clinica.id,
+      fecha: slotFecha, hora_inicio: hora, disponible: true,
+    }))
+    setSlots(p => {
+      const existentes = new Set(p.map(s => `${s.fecha}-${s.hora_inicio}`))
+      const frescos = nuevo.filter(s => !existentes.has(`${s.fecha}-${s.hora_inicio}`))
+      return [...p, ...frescos].sort((a, b) =>
+        a.fecha.localeCompare(b.fecha) || a.hora_inicio.localeCompare(b.hora_inicio)
+      )
+    })
+    setModalSlots(false)
+  }
+  function eliminarSlot(id: string) {
+    setSlots(p => p.filter(s => s.id !== id))
+  }
+
+  const slotsByDate = slots.reduce<Record<string, Slot[]>>((acc, s) => {
+    if (!acc[s.fecha]) acc[s.fecha] = []
+    acc[s.fecha].push(s)
+    return acc
+  }, {})
+
+  const minutosTotal = slotFecha
+    ? (Number(slotFin.split(':')[0]) * 60 + Number(slotFin.split(':')[1])) -
+      (Number(slotInicio.split(':')[0]) * 60 + Number(slotInicio.split(':')[1]))
+    : 0
+  const huecoEstimados = minutosTotal > 0 ? Math.floor(minutosTotal / slotIntervalo) : 0
+
+  return (
+    <div className="min-h-screen bg-white overflow-x-hidden pb-20">
+      {/* Header */}
+      <header className="bg-white border-b border-gray-100 sticky top-0 z-10">
+        <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between">
+          <div className="flex items-center gap-2.5 cursor-pointer" onClick={() => navigate('/')}>
+            <div className="w-7 h-7 bg-primary rounded-lg flex items-center justify-center text-white text-xs">🐾</div>
+            <span className="font-bold text-gray-900 text-sm">Configuración</span>
+          </div>
+          <button
+            onClick={() => navigate(`/c/${clinica.slug}`)}
+            className="text-xs font-semibold text-primary hover:underline"
+          >
+            Ver página →
+          </button>
+        </div>
+      </header>
+
+      <div className="max-w-2xl mx-auto px-4 py-5 space-y-4">
+
+        {/* Greeting */}
+        <div>
+          <p className="text-xl font-bold text-gray-900 tracking-tight">{clinica.nombre}</p>
+          <p className="text-xs text-gray-400 mt-0.5 font-mono">vetbook.es/c/{clinica.slug}</p>
+        </div>
+
+        {/* Tabs */}
+        <div className="flex border border-gray-200 rounded-xl p-1">
+          {(['perfil', 'servicios', 'disponibilidad'] as Tab[]).map(t => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${
+                tab === t
+                  ? 'bg-primary text-white shadow-sm'
+                  : 'text-gray-400 hover:text-gray-600'
+              }`}
+            >
+              {t === 'perfil' ? 'Perfil' : t === 'servicios' ? 'Servicios' : 'Horarios'}
+            </button>
+          ))}
+        </div>
+
+        {/* ---- TAB PERFIL ---- */}
+        {tab === 'perfil' && (
+          <Card className="p-4">
+            <p className="text-[10px] font-bold text-text-secondary uppercase tracking-widest mb-4">
+              Información de la clínica
+            </p>
+            <div className="space-y-3">
+              <Input label="Nombre" value={nombre} onChange={e => setNombre(e.target.value)} />
+              <Input label="Teléfono" value={telefono} onChange={e => setTelefono(e.target.value)} />
+              <Input label="Dirección" value={direccion} onChange={e => setDireccion(e.target.value)} />
+              <Input label="Ciudad" value={ciudad} onChange={e => setCiudad(e.target.value)} />
+              <div>
+                <label className="block text-xs font-semibold text-text-secondary mb-1.5">Descripción</label>
+                <textarea
+                  value={descripcion}
+                  onChange={e => setDescripcion(e.target.value)}
+                  rows={3}
+                  className="w-full px-3 py-2.5 text-sm border border-border rounded-btn focus:outline-none focus:border-primary resize-none"
+                  placeholder="Describe tu clínica..."
+                />
+              </div>
+            </div>
+            <Button
+              className="w-full mt-4"
+              onClick={guardarPerfil}
+            >
+              {savedPerfil ? '✓ Cambios guardados' : 'Guardar cambios'}
+            </Button>
+          </Card>
+        )}
+
+        {/* ---- TAB SERVICIOS ---- */}
+        {tab === 'servicios' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-[10px] font-bold text-text-secondary uppercase tracking-widest">
+                {servicios.filter(s => s.activo).length} activos · {servicios.length} total
+              </p>
+              <Button size="sm" onClick={abrirNuevo}>+ Nuevo servicio</Button>
+            </div>
+
+            {servicios.map(s => (
+              <Card key={s.id} className="p-4">
+                <div className="flex items-center gap-3">
+                  {/* Toggle */}
+                  <button
+                    onClick={() => toggleSvc(s.id)}
+                    className={`w-10 h-6 rounded-full transition-colors flex-shrink-0 relative ${
+                      s.activo ? 'bg-primary' : 'bg-gray-200'
+                    }`}
+                  >
+                    <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow-sm transition-all ${
+                      s.activo ? 'left-5' : 'left-1'
+                    }`} />
+                  </button>
+
+                  <div className="flex-1 min-w-0">
+                    <p className={`font-semibold text-sm truncate ${
+                      s.activo ? 'text-text-primary' : 'text-text-secondary line-through'
+                    }`}>
+                      {s.nombre}
+                    </p>
+                    <p className="text-xs text-text-secondary">{s.duracion_min} min · {s.precio}€</p>
+                  </div>
+
+                  <div className="flex gap-3 flex-shrink-0">
+                    <button
+                      onClick={() => abrirEditar(s)}
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      Editar
+                    </button>
+                    <button
+                      onClick={() => eliminarSvc(s.id)}
+                      className="text-xs font-semibold text-red-400 hover:text-red-600"
+                    >
+                      Eliminar
+                    </button>
+                  </div>
+                </div>
+              </Card>
+            ))}
+
+            {servicios.length === 0 && (
+              <Card className="p-8 text-center">
+                <p className="text-3xl mb-3">💊</p>
+                <p className="font-semibold text-text-primary mb-1">Sin servicios</p>
+                <p className="text-sm text-text-secondary mb-4">Añade servicios para que los clientes puedan reservar.</p>
+                <Button size="sm" onClick={abrirNuevo}>Añadir primer servicio</Button>
+              </Card>
+            )}
+          </div>
+        )}
+
+        {/* ---- TAB DISPONIBILIDAD ---- */}
+        {tab === 'disponibilidad' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-[10px] font-bold text-text-secondary uppercase tracking-widest">
+                {slots.filter(s => s.disponible).length} huecos libres
+              </p>
+              <Button size="sm" onClick={() => setModalSlots(true)}>+ Añadir huecos</Button>
+            </div>
+
+            {slots.length === 0 ? (
+              <Card className="p-8 text-center">
+                <p className="text-3xl mb-3">📅</p>
+                <p className="font-semibold text-text-primary mb-1">Sin disponibilidad configurada</p>
+                <p className="text-sm text-text-secondary mb-4">
+                  Añade huecos para que los clientes puedan reservar online.
+                </p>
+                <Button size="sm" onClick={() => setModalSlots(true)}>Añadir primeros huecos</Button>
+              </Card>
+            ) : (
+              Object.entries(slotsByDate)
+                .sort(([a], [b]) => a.localeCompare(b))
+                .map(([fecha, daySlots]) => (
+                  <Card key={fecha} className="p-4">
+                    <p className="text-xs font-bold text-text-secondary uppercase tracking-wide mb-3 capitalize">
+                      {fmtFechaLarga(fecha)}
+                      <span className="normal-case font-normal ml-2 text-text-secondary/70">
+                        · {daySlots.length} hueco{daySlots.length !== 1 ? 's' : ''}
+                      </span>
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {daySlots.map(slot => (
+                        <div
+                          key={slot.id}
+                          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-btn border border-border bg-gray-50"
+                        >
+                          <span className="text-xs font-medium text-text-primary">{slot.hora_inicio}</span>
+                          <button
+                            onClick={() => eliminarSlot(slot.id)}
+                            className="text-red-400 hover:text-red-600 text-sm leading-none font-bold"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </Card>
+                ))
+            )}
+          </div>
+        )}
+
+      </div>
+
+      <BottomNav active="config" />
+
+      {/* Modal: Servicio */}
+      <Modal
+        open={!!modalSvc}
+        title={modalSvc === 'new' ? 'Nuevo servicio' : 'Editar servicio'}
+        confirmLabel="Guardar"
+        onClose={() => setModalSvc(null)}
+        onConfirm={guardarServicio}
+      >
+        <div className="space-y-3">
+          <Input
+            label="Nombre del servicio"
+            value={svcNombre}
+            onChange={e => setSvcNombre(e.target.value)}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Precio (€)"
+              type="number"
+              value={svcPrecio}
+              onChange={e => setSvcPrecio(e.target.value)}
+            />
+            <Input
+              label="Duración (min)"
+              type="number"
+              value={svcDuracion}
+              onChange={e => setSvcDuracion(e.target.value)}
+            />
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal: Slots */}
+      <Modal
+        open={modalSlots}
+        title="Añadir huecos de disponibilidad"
+        confirmLabel={`Generar ${huecoEstimados > 0 ? huecoEstimados : ''} huecos`}
+        onClose={() => setModalSlots(false)}
+        onConfirm={generarSlots}
+      >
+        <div className="space-y-3">
+          <Input
+            label="Fecha"
+            type="date"
+            value={slotFecha}
+            onChange={e => setSlotFecha(e.target.value)}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Desde"
+              type="time"
+              value={slotInicio}
+              onChange={e => setSlotInicio(e.target.value)}
+            />
+            <Input
+              label="Hasta"
+              type="time"
+              value={slotFin}
+              onChange={e => setSlotFin(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-text-secondary mb-2">
+              Intervalo entre citas
+            </label>
+            <div className="flex gap-1.5">
+              {[15, 20, 30, 45, 60].map(min => (
+                <button
+                  key={min}
+                  onClick={() => setSlotIntervalo(min)}
+                  className={`flex-1 py-2 text-xs font-semibold rounded-btn border transition-colors ${
+                    slotIntervalo === min
+                      ? 'bg-primary text-white border-primary'
+                      : 'border-border text-text-secondary hover:border-primary hover:text-primary'
+                  }`}
+                >
+                  {min}m
+                </button>
+              ))}
+            </div>
+          </div>
+          {huecoEstimados > 0 && (
+            <p className="text-xs text-primary bg-accent/60 px-3 py-2 rounded-btn font-medium">
+              ✓ Se generarán {huecoEstimados} huecos de {slotIntervalo} minutos
+            </p>
+          )}
+        </div>
+      </Modal>
+    </div>
+  )
+}

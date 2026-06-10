@@ -1,0 +1,61 @@
+export interface Owner {
+  id: string
+  nombre: string
+  telefono: string
+}
+
+export interface Clinica {
+  id: string
+  nombre: string
+  slug: string
+  descripcion: string
+  direccion: string
+  ciudad: string
+  telefono: string
+  foto_url: string
+  activa: boolean
+  servicios: Servicio[]
+}
+
+export interface Servicio {
+  id: string
+  clinica_id: string
+  nombre: string
+  duracion_min: number
+  precio: number
+  activo: boolean
+}
+
+export interface Slot {
+  id: string
+  clinica_id: string
+  fecha: string
+  hora_inicio: string
+  disponible: boolean
+}
+
+export interface Mascota {
+  id: string
+  owner_id: string
+  nombre: string
+  especie: 'Perro' | 'Gato' | 'Otro'
+  raza: string
+  fecha_nacimiento: string
+  notas: string
+  foto_url?: string
+}
+
+export interface Cita {
+  id: string
+  mascota_id: string
+  slot_id: string
+  servicio_id: string
+  clinica_id: string
+  estado: 'pendiente' | 'confirmada' | 'cancelada' | 'completada'
+  notas_cliente: string
+  created_at: string
+  mascota?: Mascota
+  servicio?: Servicio
+  slot?: Slot
+  owner?: Owner
+}
