@@ -54,9 +54,13 @@ export function ClinicaPage() {
         setClinica(c)
         const s = await getSlotsByClinica(c.id)
         setSlots(s)
-        // Auto-seleccionar el primer día con disponibilidad
+        // Auto-seleccionar el primer día con disponibilidad futura
+        const nowTime = new Date().toTimeString().slice(0, 5)
         const first = s
-          .filter(sl => sl.disponible && sl.fecha >= todayStr)
+          .filter(sl => sl.disponible && (
+            sl.fecha > todayStr ||
+            (sl.fecha === todayStr && sl.hora_inicio.slice(0, 5) > nowTime)
+          ))
           .map(sl => sl.fecha)
           .sort()[0]
         if (first) {
@@ -70,18 +74,26 @@ export function ClinicaPage() {
       .finally(() => setLoading(false))
   }, [slug])
 
+  const nowTime = new Date().toTimeString().slice(0, 5)
+
   const availableDates = useMemo(() => {
     const s = new Set<string>()
-    slots.filter(sl => sl.disponible && sl.fecha >= todayStr).forEach(sl => s.add(sl.fecha))
+    slots.filter(sl => sl.disponible && (
+      sl.fecha > todayStr ||
+      (sl.fecha === todayStr && sl.hora_inicio.slice(0, 5) > nowTime)
+    )).forEach(sl => s.add(sl.fecha))
     return s
-  }, [slots, todayStr])
+  }, [slots, todayStr, nowTime])
 
   const slotsDelDia = useMemo(() => {
     if (!selectedDate) return []
     return slots
-      .filter(s => s.disponible && s.fecha === selectedDate)
+      .filter(s => s.disponible && s.fecha === selectedDate && (
+        s.fecha > todayStr ||
+        (s.fecha === todayStr && s.hora_inicio.slice(0, 5) > nowTime)
+      ))
       .sort((a, b) => a.hora_inicio.localeCompare(b.hora_inicio))
-  }, [slots, selectedDate])
+  }, [slots, selectedDate, todayStr, nowTime])
 
   const grid = useMemo(() => calendarGrid(calYear, calMonth), [calYear, calMonth])
 
