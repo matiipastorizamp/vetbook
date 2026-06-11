@@ -1,16 +1,18 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
-import { getClinicaBySlug, getSlotsByClinica } from '../lib/services'
-import { mockMascotas } from '../data/mock'
+import { getClinicaBySlug, getSlotsByClinica, createCita } from '../lib/services'
 import { Button, Card, Input } from '../components/ui'
-import type { Clinica, Servicio, Slot, Mascota } from '../types'
+import type { Clinica, Servicio, Slot } from '../types'
 
 type Step = 1 | 2 | 3 | 'confirmado'
 
 interface ReservaState {
   servicio: Servicio | null
   slot: Slot | null
-  mascota: Mascota | null
+  nombreCliente: string
+  telefonoCliente: string
+  mascotaNombre: string
+  mascotaEspecie: 'Perro' | 'Gato' | 'Otro'
   notas: string
 }
 
@@ -37,6 +39,7 @@ export function Reservar() {
   const [slots, setSlots] = useState<Slot[]>([])
   const [loadingData, setLoadingData] = useState(true)
   const [confirmLoading, setConfirmLoading] = useState(false)
+  const [confirmError, setConfirmError] = useState('')
 
   const preSvcId = searchParams.get('servicio')
   const preSlotId = searchParams.get('slot')
@@ -44,7 +47,10 @@ export function Reservar() {
   const [reserva, setReserva] = useState<ReservaState>({
     servicio: null,
     slot: null,
-    mascota: mockMascotas[0] ?? null,
+    nombreCliente: '',
+    telefonoCliente: '',
+    mascotaNombre: '',
+    mascotaEspecie: 'Perro',
     notas: '',
   })
   const [step, setStep] = useState<Step>(1)
@@ -56,8 +62,6 @@ export function Reservar() {
         setClinica(c)
         const s = await getSlotsByClinica(c.id)
         setSlots(s)
-
-        // Pre-seleccionar desde query params
         if (preSvcId) {
           const svc = c.servicios.find(sv => sv.id === preSvcId) ?? null
           setReserva(prev => ({ ...prev, servicio: svc }))
@@ -65,7 +69,7 @@ export function Reservar() {
         if (preSlotId) {
           const slot = s.find(sl => sl.id === preSlotId) ?? null
           setReserva(prev => ({ ...prev, slot }))
-          setStep(slot ? 2 : 1)
+          if (slot) setStep(2)
         }
       })
       .catch(console.error)
@@ -73,11 +77,28 @@ export function Reservar() {
   }, [slug, preSvcId, preSlotId])
 
   async function handleConfirmar() {
+    if (!clinica || !reserva.slot || !reserva.servicio) return
+    if (!reserva.nombreCliente.trim() || !reserva.telefonoCliente.trim() || !reserva.mascotaNombre.trim()) return
+
     setConfirmLoading(true)
-    // Demo: simula confirmación (no escribe a DB sin mascota real)
-    await new Promise(r => setTimeout(r, 1000))
-    setConfirmLoading(false)
-    setStep('confirmado')
+    setConfirmError('')
+    try {
+      await createCita({
+        slot_id: reserva.slot.id,
+        servicio_id: reserva.servicio.id,
+        clinica_id: clinica.id,
+        nombre_cliente: reserva.nombreCliente.trim(),
+        telefono_cliente: reserva.telefonoCliente.trim(),
+        mascota_nombre: reserva.mascotaNombre.trim(),
+        mascota_especie: reserva.mascotaEspecie,
+        notas_cliente: reserva.notas.trim() || undefined,
+      })
+      setStep('confirmado')
+    } catch (e) {
+      setConfirmError(e instanceof Error ? e.message : 'Error al confirmar la cita')
+    } finally {
+      setConfirmLoading(false)
+    }
   }
 
   function goBack() {
@@ -123,23 +144,21 @@ export function Reservar() {
       <div className="min-h-screen bg-background flex items-center justify-center px-4">
         <div className="max-w-md w-full text-center">
           <div className="text-6xl mb-6">🎉</div>
-          <h1 className="text-2xl font-bold text-text-primary mb-3">¡Cita reservada!</h1>
+          <h1 className="text-2xl font-bold text-text-primary mb-3">¡Cita confirmada!</h1>
           <p className="text-text-secondary mb-6">
-            Recibirás una confirmación por WhatsApp en breve. Te recordaremos 24h antes. 🐾
+            La clínica recibirá tu reserva y te contactará por teléfono para confirmar.
           </p>
           <Card className="p-4 text-left mb-6">
             <p className="text-sm font-semibold text-text-primary mb-3">{clinica.nombre}</p>
             <div className="space-y-1.5">
-              <p className="text-sm text-text-secondary">🗓 {reserva.slot ? formatFechaLarga(reserva.slot.fecha) : ''} a las {reserva.slot?.hora_inicio?.slice(0, 5)}</p>
-              <p className="text-sm text-text-secondary">🐾 {reserva.mascota?.nombre} ({reserva.mascota?.especie})</p>
+              <p className="text-sm text-text-secondary">🗓 {reserva.slot ? formatFechaLarga(reserva.slot.fecha) : ''} · {reserva.slot?.hora_inicio?.slice(0, 5)}</p>
+              <p className="text-sm text-text-secondary">🐾 {reserva.mascotaNombre} ({reserva.mascotaEspecie})</p>
               <p className="text-sm text-text-secondary">💊 {reserva.servicio?.nombre} — {reserva.servicio?.precio}€</p>
+              <p className="text-sm text-text-secondary">📞 {reserva.telefonoCliente}</p>
               {reserva.notas && <p className="text-sm text-text-secondary">📝 {reserva.notas}</p>}
             </div>
           </Card>
           <Button className="w-full" onClick={() => navigate('/')}>Volver al inicio</Button>
-          <button className="mt-3 text-sm text-text-secondary hover:text-primary" onClick={() => navigate('/mis-mascotas')}>
-            Ver mis citas →
-          </button>
         </div>
       </div>
     )
@@ -201,7 +220,10 @@ export function Reservar() {
             <p className="text-sm text-text-secondary mb-5">Huecos disponibles</p>
             {diasSlots.length === 0 ? (
               <div className="text-center py-8">
-                <p className="text-text-secondary text-sm">No hay huecos disponibles.</p>
+                <p className="text-text-secondary text-sm">No hay huecos disponibles en este momento.</p>
+                {clinica.telefono && (
+                  <p className="text-sm text-text-secondary mt-2">Llama al <span className="font-medium text-primary">{clinica.telefono}</span></p>
+                )}
               </div>
             ) : (
               <div className="space-y-5">
@@ -235,57 +257,89 @@ export function Reservar() {
           </div>
         )}
 
-        {/* Paso 3: Mascota + confirmación */}
+        {/* Paso 3: Datos del cliente */}
         {step === 3 && (
           <div>
-            <h2 className="text-lg font-semibold text-text-primary mb-1">¿Para qué mascota?</h2>
-            <p className="text-sm text-text-secondary mb-5">Selecciona la mascota</p>
+            <h2 className="text-lg font-semibold text-text-primary mb-1">Tus datos</h2>
+            <p className="text-sm text-text-secondary mb-5">Sin registro. Rellena y listo.</p>
 
-            <div className="space-y-3 mb-4">
-              {mockMascotas.map(m => (
-                <Card
-                  key={m.id}
-                  hover
-                  className={`p-4 ${reserva.mascota?.id === m.id ? 'ring-2 ring-primary border-primary bg-accent/20' : ''}`}
-                  onClick={() => setReserva(prev => ({ ...prev, mascota: m }))}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="text-2xl">{m.especie === 'Perro' ? '🐶' : m.especie === 'Gato' ? '🐱' : '🐾'}</span>
-                    <div className="flex-1">
-                      <p className="font-medium text-sm text-text-primary">{m.nombre}</p>
-                      <p className="text-xs text-text-secondary">{m.especie} · {m.raza}</p>
-                    </div>
-                    {reserva.mascota?.id === m.id && <span className="text-primary text-lg">✓</span>}
+            <div className="space-y-3 mb-5">
+              <Input
+                label="Tu nombre completo"
+                value={reserva.nombreCliente}
+                onChange={e => setReserva(prev => ({ ...prev, nombreCliente: e.target.value }))}
+                autoFocus
+              />
+              <Input
+                label="Teléfono de contacto"
+                type="tel"
+                value={reserva.telefonoCliente}
+                onChange={e => setReserva(prev => ({ ...prev, telefonoCliente: e.target.value }))}
+              />
+
+              <div className="border-t border-border pt-4 mt-2">
+                <p className="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-3">Tu mascota</p>
+                <Input
+                  label="Nombre de la mascota"
+                  value={reserva.mascotaNombre}
+                  onChange={e => setReserva(prev => ({ ...prev, mascotaNombre: e.target.value }))}
+                />
+                <div className="mt-3">
+                  <label className="block text-xs font-semibold text-text-secondary mb-2">Especie</label>
+                  <div className="flex gap-2">
+                    {(['Perro', 'Gato', 'Otro'] as const).map(esp => (
+                      <button
+                        key={esp}
+                        type="button"
+                        onClick={() => setReserva(prev => ({ ...prev, mascotaEspecie: esp }))}
+                        className={`flex-1 py-2.5 text-sm font-semibold rounded-btn border transition-all ${
+                          reserva.mascotaEspecie === esp
+                            ? 'bg-primary text-white border-primary'
+                            : 'border-border text-text-secondary hover:border-primary hover:text-primary'
+                        }`}
+                      >
+                        {esp === 'Perro' ? '🐶 Perro' : esp === 'Gato' ? '🐱 Gato' : '🐾 Otro'}
+                      </button>
+                    ))}
                   </div>
-                </Card>
-              ))}
+                </div>
+              </div>
+
+              <Input
+                label="Notas para el veterinario (opcional)"
+                value={reserva.notas}
+                onChange={e => setReserva(prev => ({ ...prev, notas: e.target.value }))}
+              />
             </div>
 
-            <Input
-              label="Notas para el veterinario (opcional)"
-              value={reserva.notas}
-              onChange={e => setReserva(prev => ({ ...prev, notas: e.target.value }))}
-            />
-
-            <Card className="p-4 mt-5 bg-accent/30 border-primary/10">
-              <p className="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-3">Resumen de tu reserva</p>
+            {/* Resumen */}
+            <Card className="p-4 bg-accent/30 border-primary/10 mb-4">
+              <p className="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-3">Resumen</p>
               <div className="space-y-1.5">
                 <p className="text-sm text-text-primary">📅 {reserva.slot ? formatFechaLarga(reserva.slot.fecha) : ''} · {reserva.slot?.hora_inicio?.slice(0, 5)}</p>
                 <p className="text-sm text-text-primary">💊 {reserva.servicio?.nombre} — {reserva.servicio?.precio}€</p>
-                <p className="text-sm text-text-primary">🐾 {reserva.mascota?.nombre}</p>
+                <p className="text-sm text-text-primary">🏥 {clinica.nombre}</p>
               </div>
-              <p className="text-xs text-primary mt-3 font-medium">✅ Recibirás confirmación por WhatsApp</p>
             </Card>
 
+            {confirmError && (
+              <p className="text-sm text-red-500 bg-red-50 px-3 py-2.5 rounded-btn border border-red-100 mb-4">
+                ⚠️ {confirmError}
+              </p>
+            )}
+
             <Button
-              className="w-full mt-5"
+              className="w-full"
               size="lg"
               loading={confirmLoading}
-              disabled={!reserva.mascota}
+              disabled={!reserva.nombreCliente.trim() || !reserva.telefonoCliente.trim() || !reserva.mascotaNombre.trim()}
               onClick={handleConfirmar}
             >
               Confirmar reserva
             </Button>
+            <p className="text-xs text-text-secondary text-center mt-3">
+              La clínica revisará tu reserva y te contactará por teléfono
+            </p>
           </div>
         )}
       </div>

@@ -9,7 +9,7 @@ interface AuthContextType {
   clinica: Clinica | null
   loading: boolean
   signIn: (email: string, password: string) => Promise<void>
-  signUp: (email: string, password: string, nombre: string) => Promise<void>
+  signUp: (email: string, password: string, nombre: string) => Promise<{ user: User | null; session: Session | null }>
   signOut: () => Promise<void>
   refreshClinica: () => Promise<void>
 }
@@ -58,12 +58,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function signUp(email: string, password: string, nombre: string) {
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: { data: { nombre, rol: 'clinica' } },
     })
     if (error) throw new Error(error.message)
+    return { user: data.user, session: data.session }
   }
 
   async function signOut() {

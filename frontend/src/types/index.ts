@@ -48,12 +48,16 @@ export interface Mascota {
 
 export interface Cita {
   id: string
-  mascota_id: string
+  mascota_id?: string | null
   slot_id: string
   servicio_id: string
   clinica_id: string
   estado: 'pendiente' | 'confirmada' | 'cancelada' | 'completada'
-  notas_cliente: string
+  notas_cliente?: string | null
+  nombre_cliente?: string | null
+  telefono_cliente?: string | null
+  mascota_nombre?: string | null
+  mascota_especie?: string | null
   created_at: string
   mascota?: Mascota
   servicio?: Servicio

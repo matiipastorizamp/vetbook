@@ -39,28 +39,36 @@ export async function getCitasByOwner(owner_id: string): Promise<Cita[]> {
 }
 
 export async function createCita(payload: {
-  mascota_id: string
   slot_id: string
   servicio_id: string
   clinica_id: string
+  nombre_cliente: string
+  telefono_cliente: string
+  mascota_nombre: string
+  mascota_especie: string
   notas_cliente?: string
+  mascota_id?: string
 }): Promise<Cita> {
+  // Verificar disponibilidad antes de insertar
   const { data: slot } = await supabase
     .from('slots')
     .select('disponible')
     .eq('id', payload.slot_id)
     .single()
-  if (!slot?.disponible) throw new Error('El horario ya no está disponible')
+  if (!slot?.disponible) throw new Error('Este horario ya no está disponible. Por favor elige otro.')
 
   const { data, error } = await supabase
     .from('citas')
     .insert(payload)
-    .select()
+    .select('*, slots(*), servicios(*)')
     .single()
-  if (error) throw new Error(error.message)
-
-  await supabase.from('slots').update({ disponible: false }).eq('id', payload.slot_id)
-  return data as Cita
+  if (error) {
+    // Unique index violation = alguien reservó este slot al mismo tiempo
+    if (error.code === '23505') throw new Error('Este horario acaba de ser reservado. Por favor elige otro.')
+    throw new Error(error.message)
+  }
+  // El trigger trg_cita_mark_slot marca el slot como no disponible server-side
+  return mapCita(data)
 }
 
 export async function updateEstadoCita(

@@ -16,7 +16,7 @@ export function Login() {
   const [serverError, setServerError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
-  const DEMO_MODE = true
+  const DEMO_MODE = false
 
   function validate(): boolean {
     const errs: Record<string, string> = {}
