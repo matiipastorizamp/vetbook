@@ -1,20 +1,21 @@
 export interface Owner {
   id: string
   nombre: string
-  telefono: string
+  telefono?: string | null
 }
 
 export interface Clinica {
   id: string
   nombre: string
   slug: string
-  descripcion: string
-  direccion: string
-  ciudad: string
-  telefono: string
-  foto_url: string
+  descripcion?: string | null
+  direccion?: string | null
+  ciudad?: string | null
+  telefono?: string | null
+  foto_url?: string | null
   activa: boolean
   servicios: Servicio[]
+  owner_id?: string | null
 }
 
 export interface Servicio {
@@ -42,7 +43,7 @@ export interface Mascota {
   raza: string
   fecha_nacimiento: string
   notas: string
-  foto_url?: string
+  foto_url?: string | null
 }
 
 export interface Cita {

@@ -16,7 +16,7 @@ export function ClinicaCard({ clinica }: ClinicaCardProps) {
       {/* Imagen */}
       <div className="aspect-[16/9] overflow-hidden bg-gray-100 relative">
         <img
-          src={clinica.foto_url}
+          src={clinica.foto_url ?? undefined}
           alt={clinica.nombre}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           loading="lazy"

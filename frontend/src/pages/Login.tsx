@@ -39,7 +39,7 @@ export function Login() {
     setLoading(true)
     try {
       if (isRegister) {
-        await signUp(email, password)
+        await signUp(email, password, email.split('@')[0])
         setServerError('✉️ Revisa tu email para confirmar tu cuenta.')
       } else {
         await signIn(email, password)

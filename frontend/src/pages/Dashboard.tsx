@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { mockClinics, mockCitas } from '../data/mock'
+import { useAuth } from '../contexts/AuthContext'
+import { getCitasByClinica, updateEstadoCita } from '../lib/services'
+import { mockCitas, mockClinics } from '../data/mock'
 import { Badge, Modal, EmptyState, BottomNav } from '../components/ui'
-import type { Cita } from '../types'
+import type { Cita, Clinica } from '../types'
 
-const MOCK_CLINICA = mockClinics[0]
-const LINK_RESERVA = `vetbook.es/c/${MOCK_CLINICA.slug}`
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
 
 function fmt(d: Date) {
@@ -32,15 +32,37 @@ const ESTADO_BAR: Record<string, string> = {
 
 export function Dashboard() {
   const navigate = useNavigate()
+  const { clinica: clinicaAuth } = useAuth()
+
+  // Demo fallback
+  const clinicaData: Clinica = clinicaAuth ?? mockClinics[0]
+  const isDemo = !clinicaAuth
+
   const today = new Date()
   const todayStr = fmt(today)
 
   const [selectedDate, setSelectedDate] = useState(todayStr)
-  const [citas, setCitas] = useState<Cita[]>(mockCitas)
+  const [citas, setCitas] = useState<Cita[]>([])
+  const [loadingCitas, setLoadingCitas] = useState(true)
   const [citaAccion, setCitaAccion] = useState<{ cita: Cita; accion: 'confirmar' | 'cancelar' } | null>(null)
   const [linkCopiado, setLinkCopiado] = useState(false)
+  const [accionLoading, setAccionLoading] = useState(false)
 
   const weekDays = getWeekDays()
+
+  useEffect(() => {
+    if (isDemo) {
+      setCitas(mockCitas)
+      setLoadingCitas(false)
+      return
+    }
+    getCitasByClinica(clinicaData.id)
+      .then(setCitas)
+      .catch(console.error)
+      .finally(() => setLoadingCitas(false))
+  }, [clinicaData.id, isDemo])
+
+  const LINK_RESERVA = `vetbook.es/c/${clinicaData.slug}`
 
   function handleCopiarLink() {
     navigator.clipboard.writeText(`https://${LINK_RESERVA}`).catch(() => {})
@@ -48,16 +70,27 @@ export function Dashboard() {
     setTimeout(() => setLinkCopiado(false), 2000)
   }
 
-  function handleCambiarEstado() {
+  async function handleCambiarEstado() {
     if (!citaAccion) return
-    setCitas(prev =>
-      prev.map(c =>
-        c.id === citaAccion.cita.id
-          ? { ...c, estado: citaAccion.accion === 'confirmar' ? 'confirmada' : 'cancelada' }
-          : c
-      )
-    )
-    setCitaAccion(null)
+    const nuevoEstado = citaAccion.accion === 'confirmar' ? 'confirmada' : 'cancelada'
+    setAccionLoading(true)
+    try {
+      if (isDemo) {
+        setCitas(prev =>
+          prev.map(c => c.id === citaAccion.cita.id ? { ...c, estado: nuevoEstado } : c)
+        )
+      } else {
+        await updateEstadoCita(citaAccion.cita.id, nuevoEstado, citaAccion.cita.slot_id)
+        setCitas(prev =>
+          prev.map(c => c.id === citaAccion.cita.id ? { ...c, estado: nuevoEstado } : c)
+        )
+      }
+    } catch (e) {
+      console.error(e)
+    } finally {
+      setAccionLoading(false)
+      setCitaAccion(null)
+    }
   }
 
   const citasDelDia = citas.filter(c => c.slot?.fecha === selectedDate)
@@ -69,7 +102,7 @@ export function Dashboard() {
     c => c.slot?.fecha && c.slot.fecha >= todayStr && (c.estado === 'pendiente' || c.estado === 'confirmada')
   )
 
-  const nombreCorto = MOCK_CLINICA.nombre.split(' ').slice(-2).join(' ')
+  const nombreCorto = clinicaData.nombre.split(' ').slice(-2).join(' ')
 
   return (
     <div className="min-h-screen bg-white overflow-x-hidden pb-20">
@@ -79,8 +112,10 @@ export function Dashboard() {
           <div className="flex items-center gap-2.5 cursor-pointer" onClick={() => navigate('/')}>
             <div className="w-7 h-7 bg-primary rounded-lg flex items-center justify-center text-white text-xs">🐾</div>
             <div>
-              <p className="text-[10px] text-gray-400 leading-none font-medium">Panel</p>
-              <p className="font-bold text-gray-900 text-sm leading-tight">{MOCK_CLINICA.nombre}</p>
+              <p className="text-[10px] text-gray-400 leading-none font-medium">
+                Panel {isDemo && <span className="text-amber-500">· DEMO</span>}
+              </p>
+              <p className="font-bold text-gray-900 text-sm leading-tight">{clinicaData.nombre}</p>
             </div>
           </div>
           <button
@@ -107,21 +142,21 @@ export function Dashboard() {
         {/* Stats */}
         <div className="grid grid-cols-3 gap-3">
           <div className="bg-white rounded-2xl border-t border-r border-b border-gray-100 shadow-sm p-4" style={{ borderLeft: '3px solid #1D9E75' }}>
-            <p className="text-3xl font-bold text-gray-900">{citasHoy.length}</p>
+            <p className="text-3xl font-bold text-gray-900">{loadingCitas ? '—' : citasHoy.length}</p>
             <p className="text-xs font-semibold text-gray-400 mt-1">Hoy</p>
           </div>
           <div className="bg-white rounded-2xl border-t border-r border-b border-gray-100 shadow-sm p-4" style={{ borderLeft: '3px solid #FBBF24' }}>
-            <p className="text-3xl font-bold text-gray-900">{pendientes}</p>
+            <p className="text-3xl font-bold text-gray-900">{loadingCitas ? '—' : pendientes}</p>
             <p className="text-xs font-semibold text-gray-400 mt-1">Pendientes</p>
           </div>
           <div className="bg-white rounded-2xl border-t border-r border-b border-gray-100 shadow-sm p-4" style={{ borderLeft: '3px solid #1D9E75' }}>
-            <p className="text-3xl font-bold text-gray-900">{confirmadas}</p>
+            <p className="text-3xl font-bold text-gray-900">{loadingCitas ? '—' : confirmadas}</p>
             <p className="text-xs font-semibold text-gray-400 mt-1">Confirmadas</p>
           </div>
         </div>
 
         {/* Hero — próxima cita */}
-        {proxCita && (
+        {!loadingCitas && proxCita && (
           <div className="rounded-2xl p-5 relative overflow-hidden" style={{ background: '#1D9E75' }}>
             <div className="absolute -right-6 -top-6 w-28 h-28 rounded-full bg-white/10" />
             <div className="absolute -right-2 -bottom-8 w-20 h-20 rounded-full bg-white/5" />
@@ -200,7 +235,22 @@ export function Dashboard() {
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-widest">
             {selectedDate === todayStr ? 'Citas de hoy' : `Citas del ${selectedDate.slice(5).replace('-', '/')}`}
           </p>
-          {citasDelDia.length === 0 ? (
+
+          {loadingCitas ? (
+            <div className="space-y-3">
+              {[1, 2].map(i => (
+                <div key={i} className="bg-white border border-gray-100 rounded-2xl shadow-sm p-4 animate-pulse">
+                  <div className="flex gap-3">
+                    <div className="w-1 h-12 bg-gray-100 rounded-full" />
+                    <div className="space-y-2 flex-1">
+                      <div className="h-4 bg-gray-100 rounded w-1/3" />
+                      <div className="h-3 bg-gray-100 rounded w-1/2" />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : citasDelDia.length === 0 ? (
             <EmptyState
               icon="📅"
               title="Sin citas este día"
@@ -210,12 +260,9 @@ export function Dashboard() {
             citasDelDia.map(cita => (
               <div key={cita.id} className="bg-white border border-gray-100 rounded-2xl shadow-sm p-4">
                 <div className="flex items-start gap-3">
-                  {/* Barra de estado */}
                   <div className="flex flex-col items-center flex-shrink-0 pt-1">
                     <div className={`w-1 h-12 rounded-full ${ESTADO_BAR[cita.estado] ?? 'bg-gray-200'}`} />
                   </div>
-
-                  {/* Hora */}
                   <div className="text-center min-w-[48px] flex-shrink-0">
                     <p className="text-base font-bold text-primary leading-none">
                       {cita.slot?.hora_inicio?.slice(0, 5)}
@@ -224,8 +271,6 @@ export function Dashboard() {
                       {cita.servicio?.duracion_min}min
                     </p>
                   </div>
-
-                  {/* Info */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap mb-0.5">
                       <p className="font-bold text-sm text-gray-900">{cita.mascota?.nombre}</p>
@@ -242,8 +287,6 @@ export function Dashboard() {
                       </p>
                     )}
                   </div>
-
-                  {/* Acciones */}
                   {cita.estado === 'pendiente' && (
                     <div className="flex flex-col gap-1.5 flex-shrink-0">
                       <button
@@ -265,7 +308,6 @@ export function Dashboard() {
             ))
           )}
         </div>
-
       </div>
 
       <BottomNav active="panel" />
@@ -275,7 +317,7 @@ export function Dashboard() {
         title={citaAccion?.accion === 'confirmar' ? 'Confirmar cita' : 'Cancelar cita'}
         confirmLabel={citaAccion?.accion === 'confirmar' ? 'Sí, confirmar' : 'Sí, cancelar'}
         confirmVariant={citaAccion?.accion === 'confirmar' ? 'primary' : 'danger'}
-        onClose={() => setCitaAccion(null)}
+        onClose={() => !accionLoading && setCitaAccion(null)}
         onConfirm={handleCambiarEstado}
       >
         {citaAccion?.accion === 'confirmar'

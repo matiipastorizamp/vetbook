@@ -1,6 +1,17 @@
 import { supabase } from '../supabase'
 import type { Cita } from '../../types'
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapCita(row: any): Cita {
+  return {
+    ...row,
+    mascota: row.mascotas ? { ...row.mascotas, owner: row.mascotas.owners } : undefined,
+    slot: row.slots ?? undefined,
+    servicio: row.servicios ?? undefined,
+    owner: row.mascotas?.owners ?? undefined,
+  }
+}
+
 export async function getCitasByClinica(clinica_id: string): Promise<Cita[]> {
   const { data, error } = await supabase
     .from('citas')
@@ -8,7 +19,7 @@ export async function getCitasByClinica(clinica_id: string): Promise<Cita[]> {
     .eq('clinica_id', clinica_id)
     .order('created_at', { ascending: false })
   if (error) throw new Error(error.message)
-  return (data ?? []) as Cita[]
+  return (data ?? []).map(mapCita)
 }
 
 export async function getCitasByOwner(owner_id: string): Promise<Cita[]> {
@@ -20,11 +31,11 @@ export async function getCitasByOwner(owner_id: string): Promise<Cita[]> {
   const ids = mascotas.map(m => m.id)
   const { data, error } = await supabase
     .from('citas')
-    .select('*, mascotas(*), slots(*), servicios(*), clinicas(nombre, slug)')
+    .select('*, mascotas(*), slots(*), servicios(*)')
     .in('mascota_id', ids)
     .order('created_at', { ascending: false })
   if (error) throw new Error(error.message)
-  return (data ?? []) as Cita[]
+  return (data ?? []).map(mapCita)
 }
 
 export async function createCita(payload: {

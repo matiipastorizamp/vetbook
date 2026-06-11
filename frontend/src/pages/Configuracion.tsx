@@ -1,8 +1,14 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../contexts/AuthContext'
+import {
+  updateClinica,
+  createServicio, updateServicio, deleteServicio,
+  getSlotsByClinica, createSlotsBulk, deleteSlot,
+} from '../lib/services'
 import { mockClinics } from '../data/mock'
 import { Button, Card, Input, Modal, BottomNav } from '../components/ui'
-import type { Servicio, Slot } from '../types'
+import type { Clinica, Servicio, Slot } from '../types'
 
 type Tab = 'perfil' | 'servicios' | 'disponibilidad'
 
@@ -28,38 +34,75 @@ function fmtFechaLarga(dateStr: string) {
 export function Configuracion() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const clinica = mockClinics[0]
+  const { clinica: clinicaAuth, refreshClinica } = useAuth()
+
+  const isDemo = !clinicaAuth
+  const clinicaData: Clinica = clinicaAuth ?? mockClinics[0]
 
   // Perfil
-  const [nombre, setNombre] = useState(clinica.nombre)
-  const [telefono, setTelefono] = useState(clinica.telefono ?? '')
-  const [direccion, setDireccion] = useState(clinica.direccion ?? '')
-  const [ciudad, setCiudad] = useState(clinica.ciudad)
-  const [descripcion, setDescripcion] = useState(clinica.descripcion ?? '')
+  const [nombre, setNombre] = useState(clinicaData.nombre)
+  const [telefono, setTelefono] = useState(clinicaData.telefono ?? '')
+  const [direccion, setDireccion] = useState(clinicaData.direccion ?? '')
+  const [ciudad, setCiudad] = useState(clinicaData.ciudad ?? '')
+  const [descripcion, setDescripcion] = useState(clinicaData.descripcion ?? '')
   const [savedPerfil, setSavedPerfil] = useState(false)
+  const [savingPerfil, setSavingPerfil] = useState(false)
 
   // Servicios
-  const [servicios, setServicios] = useState<Servicio[]>(clinica.servicios)
+  const [servicios, setServicios] = useState<Servicio[]>(clinicaData.servicios ?? [])
   const [modalSvc, setModalSvc] = useState<Servicio | 'new' | null>(null)
   const [svcNombre, setSvcNombre] = useState('')
   const [svcPrecio, setSvcPrecio] = useState('')
   const [svcDuracion, setSvcDuracion] = useState('30')
+  const [savingSvc, setSavingSvc] = useState(false)
 
-  // Disponibilidad
+  // Slots
   const [slots, setSlots] = useState<Slot[]>([])
+  const [loadingSlots, setLoadingSlots] = useState(true)
   const [modalSlots, setModalSlots] = useState(false)
   const [slotFecha, setSlotFecha] = useState('')
   const [slotInicio, setSlotInicio] = useState('09:00')
   const [slotFin, setSlotFin] = useState('14:00')
   const [slotIntervalo, setSlotIntervalo] = useState(30)
+  const [savingSlots, setSavingSlots] = useState(false)
 
   const initialTab = (searchParams.get('tab') as Tab) ?? 'perfil'
   const [tab, setTab] = useState<Tab>(initialTab)
 
+  // Refresh form when auth clinica loads
+  useEffect(() => {
+    setNombre(clinicaData.nombre)
+    setTelefono(clinicaData.telefono ?? '')
+    setDireccion(clinicaData.direccion ?? '')
+    setCiudad(clinicaData.ciudad ?? '')
+    setDescripcion(clinicaData.descripcion ?? '')
+    setServicios(clinicaData.servicios ?? [])
+  }, [clinicaAuth])
+
+  // Load real slots from DB
+  useEffect(() => {
+    if (isDemo) { setLoadingSlots(false); return }
+    getSlotsByClinica(clinicaData.id)
+      .then(setSlots)
+      .catch(console.error)
+      .finally(() => setLoadingSlots(false))
+  }, [clinicaData.id, isDemo])
+
   // ---- Perfil ----
-  function guardarPerfil() {
-    setSavedPerfil(true)
-    setTimeout(() => setSavedPerfil(false), 2000)
+  async function guardarPerfil() {
+    setSavingPerfil(true)
+    try {
+      if (!isDemo) {
+        await updateClinica(clinicaData.id, { nombre, telefono, direccion, ciudad, descripcion })
+        await refreshClinica()
+      }
+      setSavedPerfil(true)
+      setTimeout(() => setSavedPerfil(false), 2000)
+    } catch (e) {
+      console.error(e)
+    } finally {
+      setSavingPerfil(false)
+    }
   }
 
   // ---- Servicios ----
@@ -71,48 +114,116 @@ export function Configuracion() {
     setSvcNombre(s.nombre); setSvcPrecio(String(s.precio)); setSvcDuracion(String(s.duracion_min))
     setModalSvc(s)
   }
-  function guardarServicio() {
+  async function guardarServicio() {
     if (!svcNombre.trim() || !svcPrecio || !svcDuracion) return
-    if (modalSvc === 'new') {
-      setServicios(p => [...p, {
-        id: `s-${Date.now()}`, clinica_id: clinica.id,
-        nombre: svcNombre.trim(), precio: Number(svcPrecio),
-        duracion_min: Number(svcDuracion), activo: true,
-      }])
-    } else if (modalSvc) {
-      setServicios(p => p.map(s => s.id === (modalSvc as Servicio).id
-        ? { ...s, nombre: svcNombre.trim(), precio: Number(svcPrecio), duracion_min: Number(svcDuracion) }
-        : s
-      ))
+    setSavingSvc(true)
+    try {
+      if (isDemo) {
+        if (modalSvc === 'new') {
+          setServicios(p => [...p, {
+            id: `s-${Date.now()}`, clinica_id: clinicaData.id,
+            nombre: svcNombre.trim(), precio: Number(svcPrecio),
+            duracion_min: Number(svcDuracion), activo: true,
+          }])
+        } else if (modalSvc) {
+          setServicios(p => p.map(s => s.id === (modalSvc as Servicio).id
+            ? { ...s, nombre: svcNombre.trim(), precio: Number(svcPrecio), duracion_min: Number(svcDuracion) }
+            : s
+          ))
+        }
+      } else {
+        if (modalSvc === 'new') {
+          const nuevo = await createServicio({
+            clinica_id: clinicaData.id,
+            nombre: svcNombre.trim(),
+            precio: Number(svcPrecio),
+            duracion_min: Number(svcDuracion),
+          })
+          setServicios(p => [...p, nuevo])
+        } else if (modalSvc) {
+          const actualizado = await updateServicio((modalSvc as Servicio).id, {
+            nombre: svcNombre.trim(),
+            precio: Number(svcPrecio),
+            duracion_min: Number(svcDuracion),
+          })
+          setServicios(p => p.map(s => s.id === actualizado.id ? actualizado : s))
+        }
+      }
+    } catch (e) {
+      console.error(e)
+    } finally {
+      setSavingSvc(false)
+      setModalSvc(null)
     }
-    setModalSvc(null)
   }
-  function toggleSvc(id: string) {
-    setServicios(p => p.map(s => s.id === id ? { ...s, activo: !s.activo } : s))
+  async function toggleSvc(svc: Servicio) {
+    if (isDemo) {
+      setServicios(p => p.map(s => s.id === svc.id ? { ...s, activo: !s.activo } : s))
+      return
+    }
+    try {
+      const actualizado = await updateServicio(svc.id, { activo: !svc.activo })
+      setServicios(p => p.map(s => s.id === actualizado.id ? actualizado : s))
+    } catch (e) {
+      console.error(e)
+    }
   }
-  function eliminarSvc(id: string) {
-    setServicios(p => p.filter(s => s.id !== id))
+  async function eliminarSvc(id: string) {
+    if (isDemo) {
+      setServicios(p => p.filter(s => s.id !== id))
+      return
+    }
+    try {
+      await deleteServicio(id)
+      setServicios(p => p.map(s => s.id === id ? { ...s, activo: false } : s))
+    } catch (e) {
+      console.error(e)
+    }
   }
 
   // ---- Slots ----
-  function generarSlots() {
+  async function generarSlots() {
     if (!slotFecha) return
     const times = generateTimes(slotInicio, slotFin, slotIntervalo)
-    const nuevo: Slot[] = times.map(hora => ({
-      id: `slot-${slotFecha}-${hora}`, clinica_id: clinica.id,
-      fecha: slotFecha, hora_inicio: hora, disponible: true,
-    }))
-    setSlots(p => {
-      const existentes = new Set(p.map(s => `${s.fecha}-${s.hora_inicio}`))
-      const frescos = nuevo.filter(s => !existentes.has(`${s.fecha}-${s.hora_inicio}`))
-      return [...p, ...frescos].sort((a, b) =>
-        a.fecha.localeCompare(b.fecha) || a.hora_inicio.localeCompare(b.hora_inicio)
-      )
-    })
-    setModalSlots(false)
+    setSavingSlots(true)
+    try {
+      if (isDemo) {
+        const nuevo: Slot[] = times.map(hora => ({
+          id: `slot-${slotFecha}-${hora}`, clinica_id: clinicaData.id,
+          fecha: slotFecha, hora_inicio: hora, disponible: true,
+        }))
+        setSlots(p => {
+          const existentes = new Set(p.map(s => `${s.fecha}-${s.hora_inicio}`))
+          const frescos = nuevo.filter(s => !existentes.has(`${s.fecha}-${s.hora_inicio}`))
+          return [...p, ...frescos].sort((a, b) =>
+            a.fecha.localeCompare(b.fecha) || a.hora_inicio.localeCompare(b.hora_inicio)
+          )
+        })
+      } else {
+        const payload = times.map(hora => ({ fecha: slotFecha, hora_inicio: hora }))
+        await createSlotsBulk(clinicaData.id, payload)
+        const actualizados = await getSlotsByClinica(clinicaData.id)
+        setSlots(actualizados)
+      }
+    } catch (e) {
+      console.error(e)
+    } finally {
+      setSavingSlots(false)
+      setModalSlots(false)
+    }
   }
-  function eliminarSlot(id: string) {
-    setSlots(p => p.filter(s => s.id !== id))
+
+  async function handleEliminarSlot(id: string) {
+    if (isDemo) {
+      setSlots(p => p.filter(s => s.id !== id))
+      return
+    }
+    try {
+      await deleteSlot(id)
+      setSlots(p => p.filter(s => s.id !== id))
+    } catch (e) {
+      console.error(e)
+    }
   }
 
   const slotsByDate = slots.reduce<Record<string, Slot[]>>((acc, s) => {
@@ -134,10 +245,12 @@ export function Configuracion() {
         <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between">
           <div className="flex items-center gap-2.5 cursor-pointer" onClick={() => navigate('/')}>
             <div className="w-7 h-7 bg-primary rounded-lg flex items-center justify-center text-white text-xs">🐾</div>
-            <span className="font-bold text-gray-900 text-sm">Configuración</span>
+            <span className="font-bold text-gray-900 text-sm">
+              Configuración {isDemo && <span className="text-amber-500 font-normal text-xs">· DEMO</span>}
+            </span>
           </div>
           <button
-            onClick={() => navigate(`/c/${clinica.slug}`)}
+            onClick={() => navigate(`/c/${clinicaData.slug}`)}
             className="text-xs font-semibold text-primary hover:underline"
           >
             Ver página →
@@ -147,10 +260,9 @@ export function Configuracion() {
 
       <div className="max-w-2xl mx-auto px-4 py-5 space-y-4">
 
-        {/* Greeting */}
         <div>
-          <p className="text-xl font-bold text-gray-900 tracking-tight">{clinica.nombre}</p>
-          <p className="text-xs text-gray-400 mt-0.5 font-mono">vetbook.es/c/{clinica.slug}</p>
+          <p className="text-xl font-bold text-gray-900 tracking-tight">{clinicaData.nombre}</p>
+          <p className="text-xs text-gray-400 mt-0.5 font-mono">vetbook.es/c/{clinicaData.slug}</p>
         </div>
 
         {/* Tabs */}
@@ -194,6 +306,7 @@ export function Configuracion() {
             </div>
             <Button
               className="w-full mt-4"
+              loading={savingPerfil}
               onClick={guardarPerfil}
             >
               {savedPerfil ? '✓ Cambios guardados' : 'Guardar cambios'}
@@ -214,9 +327,8 @@ export function Configuracion() {
             {servicios.map(s => (
               <Card key={s.id} className="p-4">
                 <div className="flex items-center gap-3">
-                  {/* Toggle */}
                   <button
-                    onClick={() => toggleSvc(s.id)}
+                    onClick={() => toggleSvc(s)}
                     className={`w-10 h-6 rounded-full transition-colors flex-shrink-0 relative ${
                       s.activo ? 'bg-primary' : 'bg-gray-200'
                     }`}
@@ -225,7 +337,6 @@ export function Configuracion() {
                       s.activo ? 'left-5' : 'left-1'
                     }`} />
                   </button>
-
                   <div className="flex-1 min-w-0">
                     <p className={`font-semibold text-sm truncate ${
                       s.activo ? 'text-text-primary' : 'text-text-secondary line-through'
@@ -234,7 +345,6 @@ export function Configuracion() {
                     </p>
                     <p className="text-xs text-text-secondary">{s.duracion_min} min · {s.precio}€</p>
                   </div>
-
                   <div className="flex gap-3 flex-shrink-0">
                     <button
                       onClick={() => abrirEditar(s)}
@@ -269,12 +379,18 @@ export function Configuracion() {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <p className="text-[10px] font-bold text-text-secondary uppercase tracking-widest">
-                {slots.filter(s => s.disponible).length} huecos libres
+                {loadingSlots ? '...' : `${slots.filter(s => s.disponible).length} huecos libres`}
               </p>
               <Button size="sm" onClick={() => setModalSlots(true)}>+ Añadir huecos</Button>
             </div>
 
-            {slots.length === 0 ? (
+            {loadingSlots ? (
+              <div className="space-y-3">
+                {[1, 2].map(i => (
+                  <div key={i} className="h-20 bg-gray-100 rounded-2xl animate-pulse" />
+                ))}
+              </div>
+            ) : slots.length === 0 ? (
               <Card className="p-8 text-center">
                 <p className="text-3xl mb-3">📅</p>
                 <p className="font-semibold text-text-primary mb-1">Sin disponibilidad configurada</p>
@@ -298,15 +414,19 @@ export function Configuracion() {
                       {daySlots.map(slot => (
                         <div
                           key={slot.id}
-                          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-btn border border-border bg-gray-50"
+                          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-btn border ${
+                            slot.disponible ? 'border-border bg-gray-50' : 'border-gray-100 bg-gray-50/50 opacity-50'
+                          }`}
                         >
-                          <span className="text-xs font-medium text-text-primary">{slot.hora_inicio}</span>
-                          <button
-                            onClick={() => eliminarSlot(slot.id)}
-                            className="text-red-400 hover:text-red-600 text-sm leading-none font-bold"
-                          >
-                            ×
-                          </button>
+                          <span className="text-xs font-medium text-text-primary">{slot.hora_inicio.slice(0, 5)}</span>
+                          {slot.disponible && (
+                            <button
+                              onClick={() => handleEliminarSlot(slot.id)}
+                              className="text-red-400 hover:text-red-600 text-sm leading-none font-bold"
+                            >
+                              ×
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -315,7 +435,6 @@ export function Configuracion() {
             )}
           </div>
         )}
-
       </div>
 
       <BottomNav active="config" />
@@ -324,8 +443,8 @@ export function Configuracion() {
       <Modal
         open={!!modalSvc}
         title={modalSvc === 'new' ? 'Nuevo servicio' : 'Editar servicio'}
-        confirmLabel="Guardar"
-        onClose={() => setModalSvc(null)}
+        confirmLabel={savingSvc ? 'Guardando...' : 'Guardar'}
+        onClose={() => !savingSvc && setModalSvc(null)}
         onConfirm={guardarServicio}
       >
         <div className="space-y-3">
@@ -355,8 +474,8 @@ export function Configuracion() {
       <Modal
         open={modalSlots}
         title="Añadir huecos de disponibilidad"
-        confirmLabel={`Generar ${huecoEstimados > 0 ? huecoEstimados : ''} huecos`}
-        onClose={() => setModalSlots(false)}
+        confirmLabel={savingSlots ? 'Guardando...' : `Generar ${huecoEstimados > 0 ? huecoEstimados : ''} huecos`}
+        onClose={() => !savingSlots && setModalSlots(false)}
         onConfirm={generarSlots}
       >
         <div className="space-y-3">

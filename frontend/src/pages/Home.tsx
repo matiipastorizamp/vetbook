@@ -1,8 +1,9 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { mockClinics } from '../data/mock'
+import { getClinicas } from '../lib/services'
 import { ClinicaCard } from '../components/ClinicaCard'
 import { Button } from '../components/ui'
+import type { Clinica } from '../types'
 
 const CIUDADES = ['Todas', 'Palma', 'Inca', 'Manacor', 'Alcúdia', 'Sóller']
 
@@ -10,14 +11,23 @@ export function Home() {
   const navigate = useNavigate()
   const [ciudad, setCiudad] = useState('Todas')
   const [busqueda, setBusqueda] = useState('')
+  const [clinicas, setClinicas] = useState<Clinica[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    getClinicas()
+      .then(setClinicas)
+      .catch(console.error)
+      .finally(() => setLoading(false))
+  }, [])
 
   const clinicasFiltradas = useMemo(() => {
-    return mockClinics.filter(c => {
+    return clinicas.filter(c => {
       const matchCiudad = ciudad === 'Todas' || c.ciudad === ciudad
       const matchBusqueda = !busqueda || c.nombre.toLowerCase().includes(busqueda.toLowerCase())
       return matchCiudad && matchBusqueda
     })
-  }, [ciudad, busqueda])
+  }, [clinicas, ciudad, busqueda])
 
   return (
     <div className="min-h-screen bg-background">
@@ -41,7 +51,6 @@ export function Home() {
 
       {/* Hero */}
       <section className="relative overflow-hidden bg-white border-b border-border">
-        {/* Fondo decorativo */}
         <div className="absolute inset-0 pointer-events-none">
           <div className="absolute -top-24 -right-24 w-96 h-96 bg-accent rounded-full opacity-40 blur-3xl" />
           <div className="absolute -bottom-16 -left-16 w-72 h-72 bg-secondary/10 rounded-full blur-3xl" />
@@ -50,7 +59,7 @@ export function Home() {
         <div className="relative max-w-5xl mx-auto px-4 py-14 sm:py-24 text-center">
           <div className="inline-flex items-center gap-2 bg-accent text-primary text-xs font-semibold px-3 py-1.5 rounded-full mb-6 border border-primary/10">
             <span className="w-1.5 h-1.5 bg-primary rounded-full animate-pulse" />
-            Más de 150 clínicas en Mallorca
+            {loading ? 'Cargando clínicas...' : `${clinicas.length} clínicas disponibles en Mallorca`}
           </div>
 
           <h1 className="text-4xl sm:text-6xl font-bold text-text-primary mb-5 leading-[1.1] tracking-tight">
@@ -62,7 +71,7 @@ export function Home() {
             Reserva cita online en 2 minutos. Sin llamadas. Recordatorio por WhatsApp incluido.
           </p>
 
-          {/* Buscador mejorado */}
+          {/* Buscador */}
           <div className="bg-white border border-border rounded-[16px] shadow-lg p-2 max-w-xl mx-auto flex flex-col sm:flex-row gap-2">
             <div className="flex-1 flex items-center gap-2 px-3">
               <svg className="w-4 h-4 text-text-secondary flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -115,12 +124,25 @@ export function Home() {
               {ciudad === 'Todas' ? 'Clínicas disponibles' : `Clínicas en ${ciudad}`}
             </h2>
             <p className="text-xs text-text-secondary mt-0.5">
-              {clinicasFiltradas.length} resultado{clinicasFiltradas.length !== 1 ? 's' : ''}
+              {loading ? 'Cargando...' : `${clinicasFiltradas.length} resultado${clinicasFiltradas.length !== 1 ? 's' : ''}`}
             </p>
           </div>
         </div>
 
-        {clinicasFiltradas.length === 0 ? (
+        {loading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {[1, 2, 3].map(i => (
+              <div key={i} className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden animate-pulse">
+                <div className="h-40 bg-gray-100" />
+                <div className="p-4 space-y-2">
+                  <div className="h-4 bg-gray-100 rounded w-3/4" />
+                  <div className="h-3 bg-gray-100 rounded w-1/2" />
+                  <div className="h-3 bg-gray-100 rounded w-2/3" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : clinicasFiltradas.length === 0 ? (
           <div className="text-center py-20">
             <span className="text-5xl mb-4 block">🔍</span>
             <p className="text-text-secondary font-medium">No encontramos clínicas con esos criterios</p>
@@ -138,7 +160,7 @@ export function Home() {
         )}
       </main>
 
-      {/* CTA para clínicas */}
+      {/* CTA clínicas */}
       <section className="relative overflow-hidden bg-primary mt-6">
         <div className="absolute inset-0 pointer-events-none">
           <div className="absolute -top-20 -right-20 w-64 h-64 bg-white/5 rounded-full" />
