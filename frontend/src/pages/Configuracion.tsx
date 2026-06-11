@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import {
@@ -23,6 +23,37 @@ function generateTimes(start: string, end: string, interval: number): string[] {
     cur += interval
   }
   return times
+}
+
+type SlotModalMode = 'dia' | 'recurrente'
+
+const DIAS_LABELS = ['D', 'L', 'M', 'X', 'J', 'V', 'S'] // índice = getDay()
+const DIAS_ORDER = [1, 2, 3, 4, 5, 6, 0] // L M X J V S D
+
+function generateRecurrentSlots(
+  diasSemana: number[],
+  mañanaInicio: string, mañanaFin: string,
+  tardeInicio: string | null, tardeFin: string | null,
+  intervalo: number, semanas: number
+): { fecha: string; hora_inicio: string }[] {
+  const result: { fecha: string; hora_inicio: string }[] = []
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  for (let i = 0; i < semanas * 7; i++) {
+    const d = new Date(today)
+    d.setDate(today.getDate() + i)
+    if (!diasSemana.includes(d.getDay())) continue
+    const fecha = d.toISOString().split('T')[0]
+    generateTimes(mañanaInicio, mañanaFin, intervalo).forEach(hora =>
+      result.push({ fecha, hora_inicio: hora })
+    )
+    if (tardeInicio && tardeFin) {
+      generateTimes(tardeInicio, tardeFin, intervalo).forEach(hora =>
+        result.push({ fecha, hora_inicio: hora })
+      )
+    }
+  }
+  return result
 }
 
 function fmtFechaLarga(dateStr: string) {
@@ -60,9 +91,20 @@ export function Configuracion() {
   const [slots, setSlots] = useState<Slot[]>([])
   const [loadingSlots, setLoadingSlots] = useState(true)
   const [modalSlots, setModalSlots] = useState(false)
+  const [slotMode, setSlotMode] = useState<SlotModalMode>('recurrente')
+  // Modo día específico
   const [slotFecha, setSlotFecha] = useState('')
   const [slotInicio, setSlotInicio] = useState('09:00')
   const [slotFin, setSlotFin] = useState('14:00')
+  // Modo recurrente
+  const [diasSemana, setDiasSemana] = useState<number[]>([1, 2, 3, 4, 5])
+  const [mañanaInicio, setMañanaInicio] = useState('09:00')
+  const [mañanaFin, setMañanaFin] = useState('14:00')
+  const [tardeActiva, setTardeActiva] = useState(false)
+  const [tardeInicio, setTardeInicio] = useState('16:00')
+  const [tardeFin, setTardeFin] = useState('19:30')
+  const [semanas, setSemanas] = useState(2)
+  // Compartido
   const [slotIntervalo, setSlotIntervalo] = useState(30)
   const [savingSlots, setSavingSlots] = useState(false)
 
@@ -183,14 +225,30 @@ export function Configuracion() {
 
   // ---- Slots ----
   async function generarSlots() {
-    if (!slotFecha) return
-    const times = generateTimes(slotInicio, slotFin, slotIntervalo)
+    let payload: { fecha: string; hora_inicio: string }[] = []
+
+    if (slotMode === 'dia') {
+      if (!slotFecha) return
+      payload = generateTimes(slotInicio, slotFin, slotIntervalo).map(hora => ({
+        fecha: slotFecha, hora_inicio: hora,
+      }))
+    } else {
+      if (diasSemana.length === 0) return
+      payload = generateRecurrentSlots(
+        diasSemana, mañanaInicio, mañanaFin,
+        tardeActiva ? tardeInicio : null,
+        tardeActiva ? tardeFin : null,
+        slotIntervalo, semanas
+      )
+    }
+
+    if (payload.length === 0) return
     setSavingSlots(true)
     try {
       if (isDemo) {
-        const nuevo: Slot[] = times.map(hora => ({
-          id: `slot-${slotFecha}-${hora}`, clinica_id: clinicaData.id,
-          fecha: slotFecha, hora_inicio: hora, disponible: true,
+        const nuevo: Slot[] = payload.map(({ fecha, hora_inicio }) => ({
+          id: `slot-${fecha}-${hora_inicio}`, clinica_id: clinicaData.id,
+          fecha, hora_inicio, disponible: true,
         }))
         setSlots(p => {
           const existentes = new Set(p.map(s => `${s.fecha}-${s.hora_inicio}`))
@@ -200,7 +258,6 @@ export function Configuracion() {
           )
         })
       } else {
-        const payload = times.map(hora => ({ fecha: slotFecha, hora_inicio: hora }))
         await createSlotsBulk(clinicaData.id, payload)
         const actualizados = await getSlotsByClinica(clinicaData.id)
         setSlots(actualizados)
@@ -232,11 +289,21 @@ export function Configuracion() {
     return acc
   }, {})
 
-  const minutosTotal = slotFecha
-    ? (Number(slotFin.split(':')[0]) * 60 + Number(slotFin.split(':')[1])) -
-      (Number(slotInicio.split(':')[0]) * 60 + Number(slotInicio.split(':')[1]))
-    : 0
-  const huecoEstimados = minutosTotal > 0 ? Math.floor(minutosTotal / slotIntervalo) : 0
+  const huecoEstimados = useMemo(() => {
+    if (slotMode === 'dia') {
+      if (!slotFecha) return 0
+      const min = (Number(slotFin.split(':')[0]) * 60 + Number(slotFin.split(':')[1]))
+               - (Number(slotInicio.split(':')[0]) * 60 + Number(slotInicio.split(':')[1]))
+      return min > 0 ? Math.floor(min / slotIntervalo) : 0
+    }
+    if (diasSemana.length === 0) return 0
+    return generateRecurrentSlots(
+      diasSemana, mañanaInicio, mañanaFin,
+      tardeActiva ? tardeInicio : null,
+      tardeActiva ? tardeFin : null,
+      slotIntervalo, semanas
+    ).length
+  }, [slotMode, slotFecha, slotInicio, slotFin, slotIntervalo, diasSemana, mañanaInicio, mañanaFin, tardeActiva, tardeInicio, tardeFin, semanas])
 
   return (
     <div className="min-h-screen bg-white overflow-x-hidden pb-20">
@@ -478,31 +545,116 @@ export function Configuracion() {
         onClose={() => !savingSlots && setModalSlots(false)}
         onConfirm={generarSlots}
       >
-        <div className="space-y-3">
-          <Input
-            label="Fecha"
-            type="date"
-            value={slotFecha}
-            onChange={e => setSlotFecha(e.target.value)}
-          />
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Desde"
-              type="time"
-              value={slotInicio}
-              onChange={e => setSlotInicio(e.target.value)}
-            />
-            <Input
-              label="Hasta"
-              type="time"
-              value={slotFin}
-              onChange={e => setSlotFin(e.target.value)}
-            />
+        <div className="space-y-4">
+
+          {/* Toggle de modo */}
+          <div className="flex border border-border rounded-lg p-0.5">
+            {(['recurrente', 'dia'] as SlotModalMode[]).map(m => (
+              <button
+                key={m}
+                onClick={() => setSlotMode(m)}
+                className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-all ${
+                  slotMode === m ? 'bg-primary text-white shadow-sm' : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                {m === 'recurrente' ? '📅 Semanas recurrentes' : '🗓 Día específico'}
+              </button>
+            ))}
           </div>
+
+          {/* Modo: Día específico */}
+          {slotMode === 'dia' && (
+            <>
+              <Input label="Fecha" type="date" value={slotFecha} onChange={e => setSlotFecha(e.target.value)} />
+              <div className="grid grid-cols-2 gap-3">
+                <Input label="Desde" type="time" value={slotInicio} onChange={e => setSlotInicio(e.target.value)} />
+                <Input label="Hasta" type="time" value={slotFin} onChange={e => setSlotFin(e.target.value)} />
+              </div>
+            </>
+          )}
+
+          {/* Modo: Semanas recurrentes */}
+          {slotMode === 'recurrente' && (
+            <>
+              {/* Días de la semana */}
+              <div>
+                <label className="block text-xs font-semibold text-text-secondary mb-2">Días de la semana</label>
+                <div className="flex gap-1.5">
+                  {DIAS_ORDER.map(dow => (
+                    <button
+                      key={dow}
+                      onClick={() => setDiasSemana(p =>
+                        p.includes(dow) ? p.filter(d => d !== dow) : [...p, dow]
+                      )}
+                      className={`flex-1 py-2 text-xs font-bold rounded-btn border transition-colors ${
+                        diasSemana.includes(dow)
+                          ? 'bg-primary text-white border-primary'
+                          : 'border-border text-text-secondary hover:border-primary hover:text-primary'
+                      }`}
+                    >
+                      {DIAS_LABELS[dow]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Mañana */}
+              <div>
+                <label className="block text-xs font-semibold text-text-secondary mb-2">Mañana</label>
+                <div className="grid grid-cols-2 gap-3">
+                  <Input label="Desde" type="time" value={mañanaInicio} onChange={e => setMañanaInicio(e.target.value)} />
+                  <Input label="Hasta" type="time" value={mañanaFin} onChange={e => setMañanaFin(e.target.value)} />
+                </div>
+              </div>
+
+              {/* Tarde (toggle) */}
+              <div className="border-t border-border pt-3">
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-xs font-semibold text-text-secondary">Tarde</label>
+                  <button
+                    onClick={() => setTardeActiva(p => !p)}
+                    className={`w-9 h-5 rounded-full transition-colors relative flex-shrink-0 ${
+                      tardeActiva ? 'bg-primary' : 'bg-gray-200'
+                    }`}
+                  >
+                    <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-all ${
+                      tardeActiva ? 'left-4' : 'left-0.5'
+                    }`} />
+                  </button>
+                </div>
+                {tardeActiva && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <Input label="Desde" type="time" value={tardeInicio} onChange={e => setTardeInicio(e.target.value)} />
+                    <Input label="Hasta" type="time" value={tardeFin} onChange={e => setTardeFin(e.target.value)} />
+                  </div>
+                )}
+              </div>
+
+              {/* Semanas */}
+              <div>
+                <label className="block text-xs font-semibold text-text-secondary mb-2">Semanas a generar</label>
+                <div className="flex gap-1.5">
+                  {[1, 2, 4, 8].map(s => (
+                    <button
+                      key={s}
+                      onClick={() => setSemanas(s)}
+                      className={`flex-1 py-2 text-xs font-semibold rounded-btn border transition-colors ${
+                        semanas === s
+                          ? 'bg-primary text-white border-primary'
+                          : 'border-border text-text-secondary hover:border-primary hover:text-primary'
+                      }`}
+                    >
+                      {s}s
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Intervalo — compartido */}
           <div>
-            <label className="block text-xs font-semibold text-text-secondary mb-2">
-              Intervalo entre citas
-            </label>
+            <label className="block text-xs font-semibold text-text-secondary mb-2">Intervalo entre citas</label>
             <div className="flex gap-1.5">
               {[15, 20, 30, 45, 60].map(min => (
                 <button
@@ -519,9 +671,11 @@ export function Configuracion() {
               ))}
             </div>
           </div>
+
           {huecoEstimados > 0 && (
             <p className="text-xs text-primary bg-accent/60 px-3 py-2 rounded-btn font-medium">
               ✓ Se generarán {huecoEstimados} huecos de {slotIntervalo} minutos
+              {slotMode === 'recurrente' && ` en ${semanas} semana${semanas > 1 ? 's' : ''}`}
             </p>
           )}
         </div>

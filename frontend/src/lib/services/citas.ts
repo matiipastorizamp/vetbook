@@ -17,9 +17,14 @@ export async function getCitasByClinica(clinica_id: string): Promise<Cita[]> {
     .from('citas')
     .select('*, mascotas(*, owners(*)), slots(*), servicios(*)')
     .eq('clinica_id', clinica_id)
-    .order('created_at', { ascending: false })
   if (error) throw new Error(error.message)
-  return (data ?? []).map(mapCita)
+  return (data ?? [])
+    .map(mapCita)
+    .sort((a, b) => {
+      const fa = `${a.slot?.fecha ?? '9999'}${a.slot?.hora_inicio ?? ''}`
+      const fb = `${b.slot?.fecha ?? '9999'}${b.slot?.hora_inicio ?? ''}`
+      return fa.localeCompare(fb)
+    })
 }
 
 export async function getCitasByOwner(owner_id: string): Promise<Cita[]> {

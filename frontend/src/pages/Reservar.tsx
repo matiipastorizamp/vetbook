@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
-import { getClinicaBySlug, getSlotsByClinica, createCita } from '../lib/services'
+import { getClinicaBySlug, getSlotsByClinica, createCita, notificarNuevaReserva } from '../lib/services'
 import { Button, Card, Input } from '../components/ui'
 import type { Clinica, Servicio, Slot } from '../types'
 
@@ -83,7 +83,7 @@ export function Reservar() {
     setConfirmLoading(true)
     setConfirmError('')
     try {
-      await createCita({
+      const cita = await createCita({
         slot_id: reserva.slot.id,
         servicio_id: reserva.servicio.id,
         clinica_id: clinica.id,
@@ -94,6 +94,7 @@ export function Reservar() {
         notas_cliente: reserva.notas.trim() || undefined,
       })
       setStep('confirmado')
+      notificarNuevaReserva(cita.id).catch(console.error)
     } catch (e) {
       setConfirmError(e instanceof Error ? e.message : 'Error al confirmar la cita')
     } finally {
