@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { getCitasByClinica, updateEstadoCita } from '../lib/services'
+import { getCitasByClinica, updateEstadoCita, getSuscripcion } from '../lib/services'
 import { mockCitas, mockClinics } from '../data/mock'
 import { Badge, Modal, EmptyState, BottomNav } from '../components/ui'
 import type { Cita, Clinica } from '../types'
+import type { Suscripcion } from '../lib/services/billing'
 
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
 
@@ -47,6 +48,7 @@ export function Dashboard() {
   const [citaAccion, setCitaAccion] = useState<{ cita: Cita; accion: 'confirmar' | 'cancelar' } | null>(null)
   const [linkCopiado, setLinkCopiado] = useState(false)
   const [accionLoading, setAccionLoading] = useState(false)
+  const [suscripcion, setSuscripcion] = useState<Suscripcion | null | undefined>(undefined)
 
   const weekDays = getWeekDays()
 
@@ -60,6 +62,9 @@ export function Dashboard() {
       .then(setCitas)
       .catch(console.error)
       .finally(() => setLoadingCitas(false))
+    getSuscripcion(clinicaData.id)
+      .then(setSuscripcion)
+      .catch(() => setSuscripcion(null))
   }, [clinicaData.id, isDemo])
 
   const LINK_RESERVA = `vetbook.es/c/${clinicaData.slug}`
@@ -128,6 +133,45 @@ export function Dashboard() {
       </header>
 
       <div className="max-w-2xl mx-auto px-4 py-5 space-y-5">
+
+        {/* Banner plan */}
+        {!isDemo && suscripcion !== undefined && (suscripcion === null || suscripcion.estado === 'canceled' || suscripcion.estado === 'past_due' || suscripcion.estado === 'unpaid') && (
+          <div className={`rounded-xl px-4 py-3 flex items-center justify-between gap-3 ${
+            suscripcion?.estado === 'past_due' || suscripcion?.estado === 'unpaid'
+              ? 'bg-red-50 border border-red-100'
+              : 'bg-amber-50 border border-amber-100'
+          }`}>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-base flex-shrink-0">
+                {suscripcion?.estado === 'past_due' || suscripcion?.estado === 'unpaid' ? '⚠️' : '🔓'}
+              </span>
+              <p className="text-xs font-medium text-gray-700 truncate">
+                {suscripcion?.estado === 'past_due' || suscripcion?.estado === 'unpaid'
+                  ? 'Pago pendiente — tus reservas podrían pausarse'
+                  : 'Activa tu plan para seguir recibiendo reservas'}
+              </p>
+            </div>
+            <button
+              onClick={() => navigate('/precios')}
+              className="text-xs font-bold text-primary border border-primary/20 bg-white px-3 py-1.5 rounded-lg hover:bg-primary hover:text-white transition-colors flex-shrink-0"
+            >
+              Ver plan →
+            </button>
+          </div>
+        )}
+        {!isDemo && suscripcion?.estado === 'trialing' && suscripcion.trial_end && (
+          <div className="bg-green-50 border border-green-100 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+            <p className="text-xs font-medium text-green-800">
+              ✓ Prueba gratuita activa — finaliza el {new Date(suscripcion.trial_end).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })}
+            </p>
+            <button
+              onClick={() => navigate('/precios')}
+              className="text-xs text-green-700 font-semibold hover:underline flex-shrink-0"
+            >
+              Ver plan
+            </button>
+          </div>
+        )}
 
         {/* Greeting */}
         <div>

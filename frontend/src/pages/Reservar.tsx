@@ -69,7 +69,8 @@ export function Reservar() {
         if (preSlotId) {
           const slot = s.find(sl => sl.id === preSlotId) ?? null
           setReserva(prev => ({ ...prev, slot }))
-          if (slot) setStep(2)
+          // No saltamos a paso 2 — el slot ya está pre-seleccionado.
+          // Si el usuario elige servicio en paso 1, saltará directo a paso 3.
         }
       })
       .catch(console.error)
@@ -208,7 +209,7 @@ export function Reservar() {
                 ))}
               </div>
             )}
-            <Button className="w-full mt-6" size="lg" disabled={!reserva.servicio} onClick={() => setStep(2)}>
+            <Button className="w-full mt-6" size="lg" disabled={!reserva.servicio} onClick={() => reserva.slot ? setStep(3) : setStep(2)}>
               Continuar →
             </Button>
           </div>

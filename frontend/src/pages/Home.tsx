@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Helmet } from 'react-helmet-async'
 import { getClinicas } from '../lib/services'
 import { ClinicaCard } from '../components/ClinicaCard'
 import { Button } from '../components/ui'
@@ -31,6 +32,15 @@ export function Home() {
 
   return (
     <div className="min-h-screen bg-background">
+      <Helmet>
+        <title>VetBook — Reserva cita veterinaria online en España</title>
+        <meta name="description" content="Reserva cita en tu veterinario en 2 minutos. Sin llamadas ni colas. Clínicas en Mallorca y toda España." />
+        <meta property="og:title" content="VetBook — Reserva cita veterinaria online" />
+        <meta property="og:description" content="Reserva cita en tu veterinario en 2 minutos. Sin llamadas ni colas." />
+        <meta property="og:type" content="website" />
+        <link rel="canonical" href="https://vetbook-two.vercel.app/" />
+      </Helmet>
+
       {/* Header */}
       <header className="bg-white border-b border-border sticky top-0 z-10">
         <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
@@ -38,7 +48,13 @@ export function Home() {
             <span className="text-xl">🐾</span>
             <span className="font-bold text-primary text-lg">VetBook</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => navigate('/precios')}
+              className="text-sm text-gray-500 hover:text-gray-900 font-medium hidden sm:block"
+            >
+              Precios
+            </button>
             <Button variant="ghost" size="sm" onClick={() => navigate('/login')}>
               Iniciar sesión
             </Button>
@@ -177,11 +193,18 @@ export function Home() {
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <Button
               size="lg"
+              className="bg-white text-primary hover:bg-gray-50"
+              onClick={() => navigate('/onboarding')}
+            >
+              Empezar 30 días gratis →
+            </Button>
+            <Button
+              size="lg"
               variant="ghost"
               className="text-white border border-white/30 hover:bg-white/10"
-              onClick={() => navigate('/login')}
+              onClick={() => navigate('/precios')}
             >
-              Ver demo
+              Ver precios
             </Button>
           </div>
         </div>

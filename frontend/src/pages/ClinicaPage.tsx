@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
+import { Helmet } from 'react-helmet-async'
 import { getClinicaBySlug, getSlotsByClinica } from '../lib/services'
 import { Button, Card } from '../components/ui'
 import type { Clinica, Slot } from '../types'
@@ -138,9 +139,24 @@ export function ClinicaPage() {
   }
 
   const serviciosActivos = (clinica.servicios ?? []).filter(s => s.activo)
+  const precioDesde = serviciosActivos.length > 0
+    ? Math.min(...serviciosActivos.map(s => s.precio))
+    : null
 
   return (
     <div className="min-h-screen bg-white">
+      <Helmet>
+        <title>{clinica.nombre} — Reserva cita online | VetBook</title>
+        <meta name="description" content={
+          clinica.descripcion
+            ? `${clinica.descripcion} Reserva cita online en ${clinica.ciudad}.`
+            : `Reserva cita online en ${clinica.nombre}${clinica.ciudad ? `, ${clinica.ciudad}` : ''}. Rápido, sin llamadas.`
+        } />
+        <meta property="og:title" content={`${clinica.nombre} — Reserva cita online`} />
+        <meta property="og:description" content={`Servicios veterinarios${precioDesde ? ` desde ${precioDesde}€` : ''} · Reserva en 2 minutos`} />
+        {clinica.foto_url && <meta property="og:image" content={clinica.foto_url} />}
+        <link rel="canonical" href={`https://vetbook-two.vercel.app/c/${clinica.slug}`} />
+      </Helmet>
       {/* Header */}
       <header className="bg-white border-b border-gray-100 sticky top-0 z-10">
         <div className="max-w-3xl mx-auto px-4 h-14 flex items-center gap-3">
