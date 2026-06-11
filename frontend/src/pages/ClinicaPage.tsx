@@ -4,9 +4,30 @@ import { getClinicaBySlug, getSlotsByClinica } from '../lib/services'
 import { Button, Card } from '../components/ui'
 import type { Clinica, Slot } from '../types'
 
-function formatFecha(dateStr: string): string {
-  const d = new Date(dateStr + 'T00:00:00')
-  return d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })
+const DIAS_CAL = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
+const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
+
+function toDateStr(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function dowES(d: Date): number {
+  return (d.getDay() + 6) % 7 // 0=Lun … 6=Dom
+}
+
+function calendarGrid(year: number, month: number): (number | null)[] {
+  const first = new Date(year, month, 1)
+  const days = new Date(year, month + 1, 0).getDate()
+  const grid: (number | null)[] = Array(dowES(first)).fill(null)
+  for (let d = 1; d <= days; d++) grid.push(d)
+  while (grid.length % 7 !== 0) grid.push(null)
+  return grid
+}
+
+function fmtDiaLargo(dateStr: string): string {
+  return new Date(dateStr + 'T00:00:00').toLocaleDateString('es-ES', {
+    weekday: 'long', day: 'numeric', month: 'long',
+  })
 }
 
 export function ClinicaPage() {
@@ -17,6 +38,14 @@ export function ClinicaPage() {
   const [slots, setSlots] = useState<Slot[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedServicio, setSelectedServicio] = useState<string | null>(null)
+  const [selectedDate, setSelectedDate] = useState<string | null>(null)
+
+  const todayStr = toDateStr(new Date())
+  const todayMonth = new Date().getMonth()
+  const todayYear = new Date().getFullYear()
+
+  const [calYear, setCalYear] = useState(todayYear)
+  const [calMonth, setCalMonth] = useState(todayMonth)
 
   useEffect(() => {
     if (!slug) return
@@ -25,19 +54,47 @@ export function ClinicaPage() {
         setClinica(c)
         const s = await getSlotsByClinica(c.id)
         setSlots(s)
+        // Auto-seleccionar el primer día con disponibilidad
+        const first = s
+          .filter(sl => sl.disponible && sl.fecha >= todayStr)
+          .map(sl => sl.fecha)
+          .sort()[0]
+        if (first) {
+          setSelectedDate(first)
+          const d = new Date(first + 'T00:00:00')
+          setCalYear(d.getFullYear())
+          setCalMonth(d.getMonth())
+        }
       })
       .catch(() => setClinica(null))
       .finally(() => setLoading(false))
   }, [slug])
 
-  const diasConSlots = useMemo(() => {
-    const byDate: Record<string, Slot[]> = {}
-    slots.filter(s => s.disponible).forEach(s => {
-      if (!byDate[s.fecha]) byDate[s.fecha] = []
-      byDate[s.fecha].push(s)
-    })
-    return Object.entries(byDate).sort(([a], [b]) => a.localeCompare(b)).slice(0, 5)
-  }, [slots])
+  const availableDates = useMemo(() => {
+    const s = new Set<string>()
+    slots.filter(sl => sl.disponible && sl.fecha >= todayStr).forEach(sl => s.add(sl.fecha))
+    return s
+  }, [slots, todayStr])
+
+  const slotsDelDia = useMemo(() => {
+    if (!selectedDate) return []
+    return slots
+      .filter(s => s.disponible && s.fecha === selectedDate)
+      .sort((a, b) => a.hora_inicio.localeCompare(b.hora_inicio))
+  }, [slots, selectedDate])
+
+  const grid = useMemo(() => calendarGrid(calYear, calMonth), [calYear, calMonth])
+
+  function prevMonth() {
+    if (calMonth === 0) { setCalMonth(11); setCalYear(y => y - 1) }
+    else setCalMonth(m => m - 1)
+  }
+  function nextMonth() {
+    if (calMonth === 11) { setCalMonth(0); setCalYear(y => y + 1) }
+    else setCalMonth(m => m + 1)
+  }
+
+  const canPrev = calYear > todayYear || (calYear === todayYear && calMonth > todayMonth)
 
   if (loading) {
     return (
@@ -148,34 +205,116 @@ export function ClinicaPage() {
           </section>
         )}
 
-        {/* Disponibilidad */}
+        {/* Disponibilidad — Calendario */}
         <section>
-          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-3">Próxima disponibilidad</h2>
-          {diasConSlots.length === 0 ? (
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-4">
+            Próxima disponibilidad
+          </h2>
+
+          {availableDates.size === 0 ? (
             <div className="text-center py-8 text-sm text-text-secondary">
               <p>No hay huecos disponibles.</p>
-              {clinica.telefono && <p className="mt-1">Llama al {clinica.telefono} para más información.</p>}
+              {clinica.telefono && (
+                <p className="mt-1">Llama al <span className="font-medium text-primary">{clinica.telefono}</span></p>
+              )}
             </div>
           ) : (
-            <div className="space-y-4">
-              {diasConSlots.map(([fecha, daySlots]) => (
-                <div key={fecha}>
-                  <p className="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-2 capitalize">
-                    {formatFecha(fecha)}
+            <div className="border border-border rounded-2xl overflow-hidden">
+              {/* Navegación de mes */}
+              <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-gray-50/60">
+                <button
+                  onClick={prevMonth}
+                  disabled={!canPrev}
+                  className={`w-8 h-8 flex items-center justify-center rounded-full transition-colors text-sm ${
+                    canPrev
+                      ? 'hover:bg-gray-100 text-gray-600'
+                      : 'text-gray-200 cursor-default'
+                  }`}
+                >
+                  ‹
+                </button>
+                <span className="text-sm font-semibold text-gray-900">
+                  {MESES[calMonth]} {calYear}
+                </span>
+                <button
+                  onClick={nextMonth}
+                  className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 text-gray-600 transition-colors text-sm"
+                >
+                  ›
+                </button>
+              </div>
+
+              {/* Grid de días */}
+              <div className="p-3">
+                {/* Cabecera días semana */}
+                <div className="grid grid-cols-7 mb-1">
+                  {DIAS_CAL.map(d => (
+                    <div key={d} className="text-center text-[11px] font-semibold text-gray-400 py-1">
+                      {d}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Días del mes */}
+                <div className="grid grid-cols-7 gap-y-1">
+                  {grid.map((day, i) => {
+                    if (!day) return <div key={i} />
+                    const dateStr = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+                    const isPast = dateStr < todayStr
+                    const hasSlots = availableDates.has(dateStr)
+                    const isSelected = selectedDate === dateStr
+                    const isToday = dateStr === todayStr
+
+                    return (
+                      <button
+                        key={i}
+                        onClick={() => hasSlots && !isPast && setSelectedDate(dateStr)}
+                        disabled={isPast || !hasSlots}
+                        className={`
+                          relative flex flex-col items-center justify-center h-10 rounded-xl text-sm font-medium transition-all
+                          ${isSelected
+                            ? 'bg-primary text-white shadow-sm'
+                            : hasSlots && !isPast
+                              ? 'hover:bg-green-50 hover:text-primary text-gray-800 cursor-pointer'
+                              : 'text-gray-300 cursor-default'
+                          }
+                          ${isToday && !isSelected ? 'font-bold' : ''}
+                        `}
+                      >
+                        <span>{day}</span>
+                        {hasSlots && !isPast && (
+                          <span className={`absolute bottom-1 w-1 h-1 rounded-full ${
+                            isSelected ? 'bg-white/70' : 'bg-primary'
+                          }`} />
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Horas del día seleccionado */}
+              {selectedDate && slotsDelDia.length > 0 && (
+                <div className="border-t border-border px-4 py-4">
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3 capitalize">
+                    {fmtDiaLargo(selectedDate)}
+                    <span className="normal-case font-normal ml-2 text-gray-400">
+                      · {slotsDelDia.length} huecos
+                    </span>
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {daySlots.map(slot => (
+                    {slotsDelDia.map(slot => (
                       <button
                         key={slot.id}
-                        onClick={() => navigate(`/c/${slug}/reservar?slot=${slot.id}&step=2`)}
-                        className="px-3 py-1.5 text-sm rounded-btn border border-border bg-white hover:border-primary hover:text-primary transition-colors"
+                        onClick={() => navigate(`/c/${slug}/reservar?slot=${slot.id}`)}
+                        className="px-3 py-1.5 text-sm font-medium rounded-btn border border-border bg-white hover:bg-primary hover:text-white hover:border-primary transition-all"
                       >
                         {slot.hora_inicio.slice(0, 5)}
                       </button>
                     ))}
                   </div>
                 </div>
-              ))}
+              )}
             </div>
           )}
         </section>
